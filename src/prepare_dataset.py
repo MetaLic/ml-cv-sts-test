@@ -33,12 +33,12 @@ class DatasetPreparator:
         self.output_processed_folder = normalize_path('data/processed')
         self.output_processed_images_folder = self.output_processed_folder / "images"
         self.output_processed_labels_folder = self.output_processed_folder / "labels"
+        self.manifest_file = self.output_processed_folder / "manifest.sha256"
         self.output_temp_folder = normalize_path('data/temp')
         self.output_temp_images_folder = self.output_temp_folder / "images"
         self.output_temp_labels_folder = self.output_temp_folder / "labels"
         self.reports_folder = normalize_path("reports")
         self.report_file = self.reports_folder / "dataset_report.md"
-        self.manifest_file = self.reports_folder / "manifest.sha256"
         self.samples_folder = self.reports_folder / "samples"
         self.images: dict[str, Path] = {}
         self.annotations: dict[str, Path] = {}
@@ -312,7 +312,8 @@ class DatasetPreparator:
             "train: images/train\n"
             "val: images/val\n"
             "test: images/test\n"
-            f"names: {list(self.check_result.classes_dict.values())}"
+            f"names: {list(self.check_result.classes_dict.values())}\n"
+            f"manifest: manifest.sha256"
         )
 
         dataset_yaml_path = self.output_processed_folder / "dataset.yaml"

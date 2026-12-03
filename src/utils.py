@@ -1,4 +1,6 @@
+import hashlib
 import math
+import subprocess
 from pathlib import Path
 from PIL import Image
 
@@ -61,4 +63,20 @@ def is_valid_yolo_object(classes_length, line: str) -> bool:
             and 0.0 <= x_min < x_max <= 1.0
             and 0.0 <= y_min < y_max <= 1.0
     )
+
+def get_sha256(file: Path):
+    if not file.exists():
+        raise ValueError(f"Getting sha256 failed: {file}")
+
+    return hashlib.sha256(file.read_bytes()).hexdigest()
+
+def get_git_commit() -> str | None:
+    result = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    return result.stdout.strip()
 

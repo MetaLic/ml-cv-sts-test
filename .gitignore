@@ -4,5 +4,8 @@ docs
 **/__pycache__
 reports
 data/**/*
-!data/**/
+!runs/**/*.gitkeep
 !data/**/*.gitkeep
+.tensorboard-info
+.ultralytics
+yolo*
