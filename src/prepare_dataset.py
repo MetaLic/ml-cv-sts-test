@@ -317,7 +317,7 @@ class DatasetPreparator:
         shutil.copy2(self.input_classes_file, self.output_processed_folder)
 
         dataset_yaml_content = (
-            "path: ./\n"
+            "path: \n"
             "train: images/train\n"
             "val: images/val\n"
             "test: images/test\n"
