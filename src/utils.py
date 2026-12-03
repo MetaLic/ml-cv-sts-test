@@ -2,6 +2,8 @@ import hashlib
 import math
 import subprocess
 from pathlib import Path
+from string import Template
+
 from PIL import Image
 
 from src.models.prepare_dataset_models import YoloObject
@@ -79,4 +81,19 @@ def get_git_commit() -> str | None:
     )
 
     return result.stdout.strip()
+
+def generate_report(template, params, dest):
+    template_text = template.read_text(encoding="utf-8")
+    template = Template(template_text)
+    report = template.substitute(params)
+
+    dest.parent.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+    dest.write_text(
+        report,
+        encoding="utf-8"
+    )
+
 

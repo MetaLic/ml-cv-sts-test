@@ -3,10 +3,10 @@ import hashlib
 import shutil
 import sys
 import zipfile
+from datetime import datetime
 
 from pathlib import Path
 from random import Random
-from textwrap import dedent
 
 import yaml
 from natsort import natsorted
@@ -14,7 +14,7 @@ from natsort import natsorted
 from PIL import UnidentifiedImageError, Image, ImageDraw
 
 from src.models.prepare_dataset_models import DatasetPreparatorConfig, DatasetPreparatorCheckResult
-from src.utils import normalize_path, verify_image, parse_classes, is_valid_yolo_object, calculate_min_max_coordinates
+from src.utils import normalize_path, verify_image, parse_classes, is_valid_yolo_object, calculate_min_max_coordinates, generate_report
 
 IMAGES_TYPES = [".jpg", ".jpeg", ".png"]
 YOLO_ANNOTATION_PARTS_COUNT = 5
@@ -43,6 +43,7 @@ class DatasetPreparator:
         self.images: dict[str, Path] = {}
         self.annotations: dict[str, Path] = {}
         self.seed = config.seed
+        self.report_template = normalize_path("templates/prepare_report_template.md")
 
 
     def run(self):
@@ -59,16 +60,16 @@ class DatasetPreparator:
         if not self.output.exists():
             self.output.mkdir()
 
-        for file in self.output_processed_folder.iterdir():
-            if file.is_dir():
-                shutil.rmtree(file)
-            elif file.name != ".gitkeep":
-                    file.unlink()
+        folders_to_clean = [
+            self.output_processed_folder,
+            self.samples_folder
+        ]
 
-        for file in self.samples_folder.iterdir():
-            if file.is_dir():
-                shutil.rmtree(file)
-            elif file.name != ".gitkeep":
+        for folder in folders_to_clean:
+            for file in folder.iterdir():
+                if file.is_dir():
+                    shutil.rmtree(file)
+                elif file.name != ".gitkeep":
                     file.unlink()
 
         self.output_temp_images_folder.mkdir(parents=True, exist_ok=True)
@@ -258,18 +259,26 @@ class DatasetPreparator:
 
     def create_preparation_report_file(self) -> Path:
         print("Creating report...")
+        params = {
+            "dataset_name": "CV-эксперимент для STS",
+            "dataset_source": str(self.input),
+            "preparation_date": datetime.now().strftime("%Y.%m.%d %H:%M:%S"),
+            "num_classes": len(self.check_result.classes_dict.keys()),
+            "dataset_dir": str(self.output),
+            "dataset_config": str(self.output_processed_folder / "dataset.yaml"),
+            "class_distribution": "\n".join(
+                f"| {class_id} | {class_name} |"
+                for class_id, class_name in self.check_result.classes_dict.items()
+            ),
+            "unknown_classes_set": str(self.check_result.unknown_classes_set),
+            "total_images": len(self.images.keys()),
+            "corrupted_images": len(self.check_result.corrupted_images_dict.keys()),
+            "valid_annotations": len(self.check_result.valid_annotations_list),
+            "invalid_annotations": len(self.check_result.invalid_annotations_list),
+            "missing_annotations": len(self.check_result.missing_annotations_list)
+        }
 
-        content = dedent(f"""# Dataset preparation report
-
-        ## Known classes: {self.check_result.classes_dict}
-        ## Valid images count: {len(self.check_result.valid_images_dict)}
-        ## Corrupted images count: {len(self.check_result.corrupted_images_dict)}
-        ## Valid annotations count: {len(self.check_result.valid_annotations_list)}
-        ## Invalid annotations count: {len(self.check_result.invalid_annotations_list)}
-        ## Missing annotations count: {len(self.check_result.missing_annotations_list)}
-        """)
-
-        self.report_file.write_text(content, encoding="utf-8")
+        generate_report(self.report_template, params, self.report_file)
 
         return self.report_file
 
