@@ -1,9 +1,11 @@
 import argparse
+import hashlib
 import shutil
 import sys
 import zipfile
 
 from pathlib import Path
+from random import Random
 from textwrap import dedent
 
 import yaml
@@ -31,6 +33,9 @@ class DatasetPreparator:
         self.output_processed_folder = normalize_path('data/processed')
         self.output_processed_images_folder = self.output_processed_folder / "images"
         self.output_processed_labels_folder = self.output_processed_folder / "labels"
+        self.output_temp_folder = normalize_path('data/temp')
+        self.output_temp_images_folder = self.output_temp_folder / "images"
+        self.output_temp_labels_folder = self.output_temp_folder / "labels"
         self.reports_folder = normalize_path("reports")
         self.report_file = self.reports_folder / "dataset_report.md"
         self.manifest_file = self.reports_folder / "manifest.sha256"
@@ -48,6 +53,7 @@ class DatasetPreparator:
         self.handle_images()
         self.handle_annotations()
         self.handle_preparing_errors()
+        self.create_train_val_test()
 
     def prepare_folders(self):
         if not self.output.exists():
@@ -65,10 +71,8 @@ class DatasetPreparator:
             elif file.name != ".gitkeep":
                     file.unlink()
 
-        self.output_processed_images_folder.mkdir()
-        self.output_processed_labels_folder.mkdir()
-
-
+        self.output_temp_images_folder.mkdir(parents=True, exist_ok=True)
+        self.output_temp_labels_folder.mkdir(parents=True, exist_ok=True)
 
     def check_input(self):
         print(f"Checking folders... input: {self.input}, output: {self.output}")
@@ -91,10 +95,6 @@ class DatasetPreparator:
         self.annotations = {file.stem: file for file in natsorted(self.input_annotations_folder.iterdir()) if file.is_file() and file.suffix.lower() == ".txt"}
         self.check_result.classes_dict = parse_classes(self.input_classes_file)
 
-    def copy_class_files(self):
-        print("Copying class files...")
-        shutil.copy2(self.input_classes_file, self.output_raw_folder)
-
     def handle_images(self):
         print("Handling images...")
 
@@ -102,7 +102,7 @@ class DatasetPreparator:
             try:
                 verify_image(image)
                 self.check_result.valid_images_dict[stem] = image
-                shutil.copy2(image, self.output_processed_images_folder)
+                shutil.copy2(image, self.output_temp_images_folder)
             except UnidentifiedImageError:
                 self.check_result.corrupted_images_dict[stem] = image
 
@@ -130,16 +130,16 @@ class DatasetPreparator:
 
                         if is_valid_annotation:
                             self.check_result.valid_annotations_list.append(annotation_path_string)
-                            shutil.copy2(self.annotations[stem], self.output_processed_labels_folder)
+                            shutil.copy2(self.annotations[stem], self.output_temp_labels_folder)
                         else:
                             self.check_result.invalid_annotations_list.append(annotation_path_string)
-                            (self.output_processed_labels_folder / f"{stem}.txt").write_text("\n".join(line.strip() for line in result))
+                            (self.output_temp_labels_folder / f"{stem}.txt").write_text("\n".join(line.strip() for line in result))
 
                         if len(result) > 0:
                             self.save_image_sample(self.images[stem], result)
 
                 else:
-                    (self.output_processed_labels_folder / f"{stem}.txt").touch()
+                    (self.output_temp_labels_folder / f"{stem}.txt").touch()
                     self.check_result.missing_annotations_list.append(f"{stem}.txt")
         except (OSError, FileNotFoundError) as e:
             raise ValueError("Error while checking annotations", e)
@@ -193,7 +193,7 @@ class DatasetPreparator:
 
         print(f"Report path: {report_url}\n")
 
-        if len(self.check_result.invalid_annotations_list) > 0 or len(self.check_result.missing_annotations_list) > 0:
+        if len(self.check_result.invalid_annotations_list) > 0:
             archive_url = self.create_cvat_import_archive()
             print("—" * 50)
             print("Errors were found in the annotations. The files have been cleaned and supplemented.\n"
@@ -209,9 +209,6 @@ class DatasetPreparator:
 
             sys.exit(0)
 
-        self.create_train_val_test()
-        self.create_dataset_yaml()
-
     def create_cvat_import_archive(self) -> Path:
         print("Creating CVAT import...")
         data = {
@@ -220,11 +217,11 @@ class DatasetPreparator:
             "names": self.check_result.classes_dict
         }
 
-        data_yaml_path = normalize_path("data/processed/data.yaml")
+        data_yaml_path = normalize_path(self.output_temp_folder / "data.yaml")
 
         data_yaml_path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
-        data_train_path = normalize_path("./data/processed/train.txt")
+        data_train_path = normalize_path(self.output_temp_folder / "train.txt")
 
         data_train_content = "\n".join(
             f"images/train/{file.name}"
@@ -234,8 +231,8 @@ class DatasetPreparator:
         data_train_path.write_text(data_train_content, encoding="utf-8")
 
         folders_to_archive = [
-            self.output_processed_images_folder,
-            self.output_processed_labels_folder
+            self.output_temp_images_folder,
+            self.output_temp_labels_folder
         ]
 
         files_to_archive = [
@@ -260,17 +257,17 @@ class DatasetPreparator:
         return archive_path
 
     def create_preparation_report_file(self) -> Path:
-        print("Creating CVAT report...")
+        print("Creating report...")
 
-        content = dedent("""# Dataset preparation report
+        content = dedent(f"""# Dataset preparation report
 
-                ## Known classes: {self.check_result.classes_dict}
-                ## Valid images count: {len(self.check_result.valid_images_dict)}
-                ## Corrupted images count: {len(self.check_result.corrupted_images_dict)}
-                ## Valid annotations count: {len(self.check_result.valid_annotations_list)}
-                ## Invalid annotations count: {len(self.check_result.invalid_annotations_list)}
-                ## Missing annotations count: {len(self.check_result.missing_annotations_list)}
-                """)
+        ## Known classes: {self.check_result.classes_dict}
+        ## Valid images count: {len(self.check_result.valid_images_dict)}
+        ## Corrupted images count: {len(self.check_result.corrupted_images_dict)}
+        ## Valid annotations count: {len(self.check_result.valid_annotations_list)}
+        ## Invalid annotations count: {len(self.check_result.invalid_annotations_list)}
+        ## Missing annotations count: {len(self.check_result.missing_annotations_list)}
+        """)
 
         self.report_file.write_text(content, encoding="utf-8")
 
@@ -278,12 +275,57 @@ class DatasetPreparator:
 
     def create_train_val_test(self):
         print("Creating train/val/test ...")
+        manifest_content = []
+        train_ratio, val_ratio, test_ratio = (0.8, 0.1, 0.1)
 
-    def create_dataset_yaml(self):
-        print("Creating dataset.yaml...")
+        images = [
+            file for file in natsorted(self.output_temp_images_folder.iterdir())
+        ]
 
-    def create_manifest_file(self) -> Path:
-        print("Creating manifest file...")
+        Random(self.seed).shuffle(images)
+
+        train_end = int(len(images) * train_ratio)
+        val_end = train_end + int(len(images) * val_ratio)
+
+        datasets = {
+            "train": images[:train_end],
+            "val": images[train_end:val_end],
+            "test": images[val_end:]
+        }
+
+        for subset, subset_images in datasets.items():
+            (self.output_processed_images_folder / subset).mkdir(parents=True, exist_ok=True)
+            (self.output_processed_labels_folder / subset).mkdir(parents=True, exist_ok=True)
+
+            for image in subset_images:
+                label = self.output_temp_labels_folder / f"{image.stem}.txt"
+                manifest_content.append(f"{hashlib.sha256(image.read_bytes()).hexdigest()} images/{subset}/{image.name}")
+                manifest_content.append(f"{hashlib.sha256(label.read_bytes()).hexdigest()} labels/{subset}/{image.stem}.txt")
+
+                shutil.copy2(image, self.output_processed_images_folder / subset)
+                shutil.copy2(label, self.output_processed_labels_folder / subset)
+
+        shutil.copy2(self.input_classes_file, self.output_processed_folder)
+
+        dataset_yaml_content = (
+            "path: ./\n"
+            "train: images/train\n"
+            "val: images/val\n"
+            "test: images/test\n"
+            f"names: {list(self.check_result.classes_dict.values())}"
+        )
+
+        dataset_yaml_path = self.output_processed_folder / "dataset.yaml"
+
+        dataset_yaml_path.write_text(dataset_yaml_content, encoding="utf-8")
+
+        manifest_content.append(f"{hashlib.sha256(dataset_yaml_path.read_bytes()).hexdigest()} dataset.yaml")
+        manifest_content.append(f"{hashlib.sha256(self.input_classes_file.read_bytes()).hexdigest()} classes.txt")
+
+        with open(self.manifest_file, "w") as manifest_file:
+            for line in manifest_content:
+                manifest_file.write(line + "\n")
+
 
 def parse_args():
     parser = argparse.ArgumentParser()

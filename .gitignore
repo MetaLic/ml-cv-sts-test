@@ -2,3 +2,7 @@ docs
 .venv
 .idea
 **/__pycache__
+reports
+data/**/*
+!data/**/
+!data/**/*.gitkeep
