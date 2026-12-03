@@ -22,13 +22,13 @@
 Клонируйте репозиторий:
 
 ```powershell
-git clone <repository-url>
+git clone https://github.com/MetaLic/ml-cv-sts-test.git
 ```
 
 Перейдите в корневой каталог проекта:
 
 ```powershell
-cd ml-codeinside
+cd ml-cv-sts-test
 ```
 
 Если проект уже находится на компьютере, достаточно открыть его корневую папку в терминале.
