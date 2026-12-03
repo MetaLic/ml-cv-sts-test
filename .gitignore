@@ -9,4 +9,4 @@ data/**/*
 !data/**/*.gitkeep
 .tensorboard-info
 .ultralytics
-yolo*
+yolo11n.pt

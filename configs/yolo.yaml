@@ -1,0 +1,14 @@
+model: yolo11n.pt
+
+training:
+  epochs: 3
+  batch: 8
+  device: cpu
+  seed: 42
+
+experiment:
+  project: runs
+  name: yolo_experiment
+  save_confusion_matrix: true
+  save_predictions: true
+  plots: true
